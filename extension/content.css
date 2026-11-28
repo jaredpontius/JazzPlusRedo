@@ -725,6 +725,17 @@ button[aria-label="Subtitles"] {
   letter-spacing: 0.02em;
 }
 #segfix-cover .cv-label:empty { display: none; }
+#segfix-cover .cv-watch {
+  margin-top: 6px;
+  padding: 9px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: 600 13px/1 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+#segfix-cover .cv-watch:hover { background: rgba(255, 255, 255, 0.16); }
 
 
 

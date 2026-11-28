@@ -230,6 +230,7 @@
     }
     c.classList.remove("leaving");
     c.querySelector(".cv-label").textContent = label || "";
+    c.querySelector(".cv-watch")?.remove();
     return c;
   }
   function uncoverPlayer() {
@@ -1503,6 +1504,9 @@
     if (ready) return { act: "skip", target: b.end + 0.3, brk: b };
     return { act: "cover", brk: b };
   }
+  // Longest a live break stays covered; real commercial breaks are ~2-3 min.
+  const EDGE_COVER_MAX = 200;
+  const edgeUncovered = new Set();   // live breaks shown uncovered (ran long, or waved off)
   let guardBusy = false, edgeCovered = false, edgeMuted = false, guardSkips = 0, guardPrev = null;
   function liftEdgeCover() {
     if (!edgeCovered) return;
@@ -1529,9 +1533,26 @@
     guardPrev = v && v.seeking ? guardPrev : pos;
     if (d.act === "none") { liftEdgeCover(); return; }
     if (d.act === "cover") {
+      // Never lock the viewer out: a break that runs long (halftime /
+      // intermission, or a missing end marker) or that the viewer waved off
+      // is shown as-is, with the player fully usable.
+      const key = Math.round(d.brk.start);
+      if (!edgeUncovered.has(key) && pos - d.brk.start > EDGE_COVER_MAX) {
+        edgeUncovered.add(key);
+        if (edgeCovered) toast(`Long break (likely ${halfName()}) · player unlocked`);
+      }
+      if (edgeUncovered.has(key)) { liftEdgeCover(); return; }
       if (!edgeCovered) {
         edgeCovered = true;
-        coverPlayer("Commercial break");
+        const c = coverPlayer("Commercial break");
+        if (c && !c.querySelector(".cv-watch")) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "cv-watch";
+          b.textContent = "Show the player";
+          b.addEventListener("click", (e) => { e.stopPropagation(); edgeUncovered.add(key); liftEdgeCover(); });
+          c.appendChild(b);
+        }
         try { if (!p.isMuted()) { p.mute(); edgeMuted = true; } } catch (e) {}
       }
       const lbl = document.querySelector("#segfix-cover .cv-label");
