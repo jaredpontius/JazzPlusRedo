@@ -405,6 +405,71 @@ html.segfix-idle:has(:fullscreen) * {
   background: rgba(36, 28, 56, 0.88);
 }
 
+/* Top-bar "Jump to" menu (beginning · tip-off · quarters). Solid backgrounds
+   only: blur over playing video makes Firefox stutter. */
+.segfix-jump { position: relative; overflow: visible; }
+.segfix-jump .segfix-jump-btn { gap: 8px; padding: 7px 12px 7px 13px; }
+.segfix-jump .segfix-jump-chev { display: inline-grid; place-items: center; margin-left: -2px; opacity: 0.7; transition: transform 0.25s var(--sf-ease); }
+.segfix-jump.open .segfix-jump-chev { transform: rotate(180deg); }
+.segfix-jump.open .segfix-jump-btn { background: rgba(124, 77, 255, 0.45); border-color: rgba(160, 130, 255, 0.6); transform: none; }
+.segfix-jump-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 272px;
+  padding: 6px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(22, 16, 38, 0.97);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px) scale(0.97);
+  transform-origin: top right;
+  transition: opacity 0.18s var(--sf-ease), transform 0.22s var(--sf-ease), visibility 0s linear 0.22s;
+  z-index: 30;
+}
+.segfix-jump.open .segfix-jump-menu {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.18s var(--sf-ease), transform 0.22s var(--sf-ease), visibility 0s;
+}
+.segfix-jump-menu .segfix-jump-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 11px;
+  color: #fff;
+  cursor: pointer;
+  transition: background-color 0.15s var(--sf-ease);
+}
+.segfix-jump-menu .segfix-jump-item:hover,
+.segfix-jump-menu .segfix-jump-item:focus-visible { background: rgba(124, 77, 255, 0.3); transform: none; }
+.segfix-jump-menu .segfix-jump-item.off { cursor: default; opacity: 0.42; }
+.segfix-jump-menu .segfix-jump-item.off:hover { background: none; }
+.segfix-jump-ic {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(124, 77, 255, 0.2);
+  color: #c9b8ff;
+}
+.segfix-jump-item:hover .segfix-jump-ic { background: rgba(124, 77, 255, 0.5); color: #fff; }
+.segfix-jump-ic svg { width: 16px; height: 16px; fill: currentColor; }
+.segfix-jump-ic b { font: 800 13px/1 system-ui, -apple-system, sans-serif; letter-spacing: 0.02em; }
+.segfix-jump-txt { display: flex; flex-direction: column; gap: 3px; min-width: 0; text-align: left; }
+.segfix-jump-txt .t { font: 700 14px/1.1 system-ui, -apple-system, sans-serif; }
+.segfix-jump-txt .s { font: 500 12px/1.2 system-ui, -apple-system, sans-serif; color: rgba(255, 255, 255, 0.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.segfix-jump-sep { height: 1px; margin: 5px 8px; background: rgba(255, 255, 255, 0.1); }
+
 /* --------------------------------------------------------------------------
    7. Remove "Presented by Balance of Nature" sponsor branding
    -------------------------------------------------------------------------- */

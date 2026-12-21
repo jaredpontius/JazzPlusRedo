@@ -6,7 +6,7 @@ A cleaner, smoother [SEG+](https://www.segplus.com) player for Jazz and Mammoth 
 
 ## What it does
 
-- **Start where you want:** from the beginning, at tip-off or puck drop, or live.
+- **Start where you want:** from the beginning, at tip-off or puck drop, at the start of any quarter or period, or live.
 - **Skip breaks:** press **Skip** (or **Enter**) when a commercial starts, or turn on **Auto-skip**. **H** skips halftime or the intermission.
 - **Better player:** fullscreen that stays put, a real scoreboard, never starts muted, no "Are you still watching?"
 - **No clutter:** chat, pop-ups and banners are gone. Want chat during a live game? Click the chat button.

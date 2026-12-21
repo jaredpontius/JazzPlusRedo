@@ -208,6 +208,30 @@
     if (isLiveNow()) return goLive();
     return goFromStart();
   }
+  // Start of a later quarter / period: estimated from play-by-play (see periodStarts).
+  const Q_LEAD = 6;
+  const periodNum = (action) => { const m = /^q(\d)$/.exec(action || ""); return m ? +m[1] : null; };
+  function periodEpoch(n) {
+    const s = pbp.periodStarts && pbp.periodStarts[n];
+    return s == null ? null : s + streamDelay(pbp.sport) - Q_LEAD;
+  }
+  // Replays: a time that falls in a cut-out ad has no spot on the timeline; try a bit later.
+  function replayPosFor(e) {
+    for (let k = 0; k <= 90; k += 5) { const at = playbackFromEpoch(e + k, false); if (at != null) return at; }
+    return null;
+  }
+  function goPeriod(n) {
+    const e = periodEpoch(n);
+    const p = bmPlayer();
+    if (!p || e == null) return false;
+    try {
+      if (p.isLive()) return seekEpoch(e);
+      const at = replayPosFor(e);
+      if (at == null) return false;
+      p.seek(Math.max(0, at));
+      return true;
+    } catch (e2) { return false; }
+  }
   function goLive() {
     const p = bmPlayer();
     try { if (p && p.isLive()) { p.timeShift(0); return true; } } catch (e) {}
@@ -249,7 +273,9 @@
         if (action === "tip") { const tip = gameStartEpoch(); return tip != null ? tip - TIP_LEAD : liveEdge; }
         if (action === "start") return liveEdge + p.getMaxTimeShift() + 1;
         if (action === "live") return liveEdge;
+        if (periodNum(action)) return periodEpoch(periodNum(action));
       } else {
+        if (periodNum(action)) { const e = periodEpoch(periodNum(action)); return e == null ? null : replayPosFor(e); }
         if (action === "tip") { const tip = gameStartEpoch(); const at = tip != null ? playbackFromEpoch(tip - TIP_LEAD, false) : null; if (at != null) return at; }
         if (action === "tip" || action === "start") return 0;
       }
@@ -280,12 +306,23 @@
   // Pause, jump, wait until the picture is really at the target, then reveal + play.
   async function coveredJump(action) {
     const labels = { tip: pbp.hockey ? "Heading to puck drop…" : "Heading to tip-off…", start: "Going to the start…", live: "Going live…" };
+    const qn = periodNum(action);
+    if (qn) labels[action] = "Heading to the " + periodName(qn, pbp.hockey).toLowerCase() + "…";
     coverPlayer(labels[action] || "Loading…");
     const p = bmPlayer();
     try { if (p.isMuted()) p.unmute(); if (p.getVolume() < 5) p.setVolume(60); } catch (e) {}
     try { p.pause(); } catch (e) {}
     if (action === "tip") for (let i = 0; i < 30 && gameStartEpoch() == null; i++) await sleep(400); // up to 12s for play-by-play
-    const ok = action === "tip" ? goTipOff() : action === "start" ? goFromStart() : action === "live" ? goLive() : true;
+    if (qn) {
+      for (let i = 0; i < 30 && periodEpoch(qn) == null; i++) await sleep(400);
+      if (!goPeriod(qn)) {                   // not known / not played yet: stay put
+        uncoverPlayer();
+        ensurePlaying();
+        toast("Couldn't find the start of the " + periodName(qn, pbp.hockey).toLowerCase() + " yet");
+        return;
+      }
+    }
+    const ok = qn ? true : action === "tip" ? goTipOff() : action === "start" ? goFromStart() : action === "live" ? goLive() : true;
     const target = targetFor(action);
     const v = document.querySelector("#primaryViewer video");
     for (let i = 0; i < 60; i++) {           // up to ~12s
@@ -458,18 +495,83 @@
     if (!pip) return;
     let row = pip.parentElement.querySelector(".segfix-starts");
     if (!row) {
-      row = makeStartRow((sp) => {
-        if (!doStart(sp)) toast(sp === "0" ? "Start isn't available here" : "Already live");
-      }, false);
-      row.classList.add("segfix-starts-top");
+      row = makeJumpMenu();
+      row.addEventListener("click", (e) => {
+        const b = e.target.closest(".segfix-live-btn");
+        if (!b) return;
+        e.preventDefault(); e.stopPropagation();
+        coveredJump("live");
+      });
       pip.insertAdjacentElement("afterend", row);
     }
-    setStartRowSport(row, pbp.hockey);
+    refreshJumpMenu(row);
     const p = bmPlayer();
     let live = false, behind = false;
     try { live = !!(p && p.isLive()); behind = live && p.getTimeShift() < -20; } catch (e) {}
     setLiveButton(row, behind);
   }
+  // ---- Top-bar "Jump to" menu: beginning · tip-off · each later quarter ----
+  const ORD = ["", "1st", "2nd", "3rd", "4th"];
+  function periodName(n, hockey) { return ORD[n] + (hockey ? " period" : " quarter"); }
+  const JUMP_ICON = {
+    start: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 6.2v11.6a1 1 0 0 1-1.55.83L10 12.83a1 1 0 0 1 0-1.66l8.45-5.8A1 1 0 0 1 20 6.2z"/></svg>',
+    tip: '<svg viewBox="0 0 24 24"><path d="M5 4h14v2.5H5zM6.2 20h11.6a1 1 0 0 0 .83-1.55L12.83 9.7a1 1 0 0 0-1.66 0l-5.8 8.75A1 1 0 0 0 6.2 20z"/></svg>',
+    chev: '<svg viewBox="0 0 24 24"><path d="M7.4 9.3a1 1 0 0 1 1.4 0L12 12.6l3.2-3.3a1 1 0 1 1 1.4 1.4l-3.9 4a1 1 0 0 1-1.4 0l-3.9-4a1 1 0 0 1 0-1.4z"/></svg>',
+    jump: '<svg viewBox="0 0 24 24"><path d="M4 6.5A1.5 1.5 0 0 1 5.5 5h1A1.5 1.5 0 0 1 8 6.5v11A1.5 1.5 0 0 1 6.5 19h-1A1.5 1.5 0 0 1 4 17.5zM10.5 6.9a1 1 0 0 1 1.5-.86l8.6 5.1a1 1 0 0 1 0 1.72L12 17.96a1 1 0 0 1-1.5-.86z"/></svg>',
+  };
+  function makeJumpMenu() {
+    const row = document.createElement("div");
+    row.className = "segfix-starts segfix-starts-top segfix-jump";
+    row.innerHTML =
+      '<button type="button" class="segfix-jump-btn" aria-haspopup="menu" aria-expanded="false">' +
+      JUMP_ICON.jump + '<span>Jump to</span><i class="segfix-jump-chev">' + JUMP_ICON.chev + '</i></button>' +
+      '<div class="segfix-jump-menu" role="menu"></div>';
+    const btn = row.querySelector(".segfix-jump-btn");
+    const menu = row.querySelector(".segfix-jump-menu");
+    const close = () => { row.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); };
+    const open = () => { refreshJumpMenu(row); row.classList.add("open"); btn.setAttribute("aria-expanded", "true"); };
+    btn.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      row.classList.contains("open") ? close() : open();
+    });
+    menu.addEventListener("click", (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const it = e.target.closest(".segfix-jump-item");
+      if (!it || it.classList.contains("off")) return;
+      close();
+      coveredJump(it.dataset.go);
+    });
+    document.addEventListener("pointerdown", (e) => { if (!row.contains(e.target)) close(); }, true);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && row.classList.contains("open")) { e.stopPropagation(); close(); } }, true);
+    row._close = close;
+    return row;
+  }
+  // Rebuild the items (sport wording, which quarters are known yet).
+  function refreshJumpMenu(row) {
+    const menu = row.querySelector(".segfix-jump-menu");
+    if (!menu) return;
+    const hockey = !!pbp.hockey;
+    const periods = hockey ? 3 : 4;
+    const items = [{ go: "start", icon: JUMP_ICON.start, title: "Beginning", sub: "Includes the pregame show", on: true }];
+    items.push({ go: "tip", icon: JUMP_ICON.tip, title: hockey ? "Puck drop" : "Tip-off",
+      sub: hockey ? "Moments before the opening face-off" : "Moments before the opening tip", on: true, sep: true });
+    for (let n = 2; n <= periods; n++) {
+      const known = periodEpoch(n) != null;
+      const sub = known ? "Start of the " + periodName(n, hockey).toLowerCase()
+        : pbp.eventId && !pbp.loading ? (isLiveNow() ? "Hasn't started yet" : "Time not available") : "Finding the time…";
+      items.push({ go: "q" + n, badge: (hockey ? "P" : "Q") + n, title: periodName(n, hockey), sub, on: known });
+    }
+    const sig = JSON.stringify(items);
+    if (menu.dataset.sig === sig) return;
+    menu.dataset.sig = sig;
+    menu.innerHTML = items.map((it) =>
+      (it.sep ? '<div class="segfix-jump-sep"></div>' : "") +
+      '<button type="button" role="menuitem" class="segfix-jump-item' + (it.on ? "" : " off") + '" data-go="' + it.go + '"' + (it.on ? "" : ' aria-disabled="true"') + ">" +
+      '<span class="segfix-jump-ic">' + (it.badge ? "<b>" + it.badge + "</b>" : it.icon) + "</span>" +
+      '<span class="segfix-jump-txt"><span class="t">' + it.title + '</span><span class="s">' + it.sub + "</span></span></button>"
+    ).join("");
+  }
+
   // Add or remove the Live button (removed, not hidden, so no stylesheet can show it).
   function setLiveButton(row, on) {
     const lb = row.querySelector(".segfix-live-btn");
@@ -1155,7 +1257,7 @@
   }
 
   // Which ESPN game is this? (teams from the page, date from the stream)
-  const pbp = { key: null, loading: false, windows: [], plays: [], sport: null, hockey: false, tipReal: null, fetched: 0, eventId: null };
+  const pbp = { key: null, loading: false, windows: [], plays: [], sport: null, hockey: false, tipReal: null, periodStarts: {}, fetched: 0, eventId: null };
   function currentMatchup() {
     const slug = gameSlug();
     if (slug) { const m = parseMatchup(slug); if (m) return m; }
@@ -1229,7 +1331,7 @@
     try {
       if (pbp.key !== key || !pbp.eventId) {
         pbp.eventId = await findEspnEvent(m, refSec);
-        pbp.windows = []; pbp.plays = []; pbp.tipReal = null;
+        pbp.windows = []; pbp.plays = []; pbp.tipReal = null; pbp.periodStarts = {};
       }
       pbp.key = key; pbp.sport = m.sport; pbp.hockey = m.hockey; pbp.fetched = Date.now();
       if (!pbp.eventId) return;
@@ -1241,6 +1343,7 @@
       pbp.plays = playMoments(plays, m.hockey);
       const first = plays.find((pl) => pl.wallclock && (m.hockey ? /face ?off/i.test(pl.type.text) : true));
       pbp.tipReal = first ? Date.parse(first.wallclock) / 1000 : null;
+      pbp.periodStarts = periodStarts(plays, m.hockey);
       calibrate();
     } catch (e) {
     } finally {
@@ -1265,6 +1368,42 @@
     res.sort((x, y) => x - y);
     const med = res[Math.floor(res.length / 2)];
     try { localStorage.setItem(delayKey(pbp.sport), String(Math.round(med * 10) / 10)); } catch (e) {}
+  }
+  // When each period really started (real time). Basketball: ESPN logs the
+  // quarter's lineup changes at 12:00 during the break, so instead work back
+  // from the first plays: logged time minus game time elapsed (the clock never
+  // runs faster than real time, so the earliest result is the best one).
+  // Hockey: the period's first face-off. Overtime is left out (spoiler).
+  function periodStarts(plays, hockey) {
+    const out = {};
+    const byN = {};
+    for (const pl of plays) {
+      const n = pl.period && pl.period.number;
+      if (!n || n < 2 || n > (hockey ? 3 : 4) || !pl.wallclock) continue;
+      (byN[n] = byN[n] || []).push(pl);
+    }
+    for (const n in byN) {
+      const list = byN[n];
+      if (hockey) {
+        const f = list.find((pl) => /face ?off/i.test(pl.type?.text || ""));
+        if (f) out[n] = Date.parse(f.wallclock) / 1000;
+        continue;
+      }
+      let best = null, used = 0;
+      for (const pl of list) {
+        const c = String(pl.clock?.displayValue || "");
+        const mm = c.match(/^(\d+):(\d+)/);
+        const left = mm ? +mm[1] * 60 + +mm[2] : /^\d+(\.\d+)?$/.test(c) ? parseFloat(c) : null;
+        if (left == null || left >= 720) continue;
+        const elapsed = 720 - left;
+        if (elapsed > 180) break;
+        const est = Date.parse(pl.wallclock) / 1000 - elapsed;
+        best = best == null ? est : Math.min(best, est);
+        if (++used >= 8) break;
+      }
+      if (best != null) out[n] = best;
+    }
+    return out;
   }
   function gameStartEpoch() {
     if (pbp.tipReal == null) return null;
