@@ -500,7 +500,7 @@
         const b = e.target.closest(".segfix-live-btn");
         if (!b) return;
         e.preventDefault(); e.stopPropagation();
-        coveredJump("live");
+        if (chooserOpen()) chooseStart("live"); else coveredJump("live");
       });
       pip.insertAdjacentElement("afterend", row);
     }
@@ -539,7 +539,8 @@
       const it = e.target.closest(".segfix-jump-item");
       if (!it || it.classList.contains("off")) return;
       close();
-      coveredJump(it.dataset.go);
+      // The starting-point screen keeps the video paused while it's up: close it first.
+      if (chooserOpen()) chooseStart(it.dataset.go); else coveredJump(it.dataset.go);
     });
     document.addEventListener("pointerdown", (e) => { if (!row.contains(e.target)) close(); }, true);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && row.classList.contains("open")) { e.stopPropagation(); close(); } }, true);
