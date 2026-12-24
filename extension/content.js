@@ -2032,7 +2032,7 @@
   //  WATCH MODES: Normal · Auto-skip   (remembered between games)
   // =========================================================================
   const MODE_KEY = "segfix-mode";
-  let watchMode = (() => { try { const m = localStorage.getItem(MODE_KEY); return m === "auto" ? "auto" : "normal"; } catch (e) { return "normal"; } })();
+  let watchMode = (() => { try { const m = localStorage.getItem(MODE_KEY); return m === "normal" ? "normal" : "auto"; } catch (e) { return "auto"; } })();   // Auto-skip unless Normal was picked
   function setMode(m) {
     watchMode = m;
     try { localStorage.setItem(MODE_KEY, m); } catch (e) {}
