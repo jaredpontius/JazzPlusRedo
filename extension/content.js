@@ -12,7 +12,7 @@
   const onDoc = (type, fn, opts) => document.addEventListener(type, (e) => { if (alive()) return fn(e); }, opts);
   const onWin = (type, fn, opts) => window.addEventListener(type, (e) => { if (alive()) return fn(e); }, opts);
   // Clear anything an older copy left on the page.
-  for (const el of document.querySelectorAll("#segfix-chooser, #segfix-cover, #segfix-skipbox, #segfix-chatbtn, #segfix-chatframe, #segfix-chatcol, #segfix-settings, #segfix-chatbar, .segfix-rowfilter, #segfix-toast, #segfix-modebtn, .segfix-mode, #segfix-diag, .segfix-starts, .segfix-matchup, .segfix-skipbreak")) el.remove();
+  for (const el of document.querySelectorAll("#segfix-chooser, #segfix-cover, #segfix-skipbox, #segfix-chatbtn, #segfix-chatframe, #segfix-chatcol, #segfix-settings, #segfix-chatbar, .segfix-rowfilter, #segfix-toast, #segfix-hold, #segfix-modebtn, .segfix-mode, #segfix-diag, .segfix-starts, .segfix-matchup, .segfix-skipbreak")) el.remove();
   for (const el of document.querySelectorAll("[data-segfix]")) delete el.dataset.segfix;
   for (const el of document.querySelectorAll(".segfix-modal-row")) el.classList.remove("segfix-modal-row");
 
@@ -54,6 +54,8 @@
   }
   onDoc("fullscreenchange", () => {
     keepInLayer(document.getElementById("segfix-toast"));
+    const h = document.getElementById("segfix-hold");
+    if (h) keepInLayer(h);
   });
 
   let toastTimer = null;
@@ -150,10 +152,141 @@
       if (key === "Enter") { const b = document.getElementById("segfix-skipbox"); if (!b || !b.classList.contains("show")) return; }
       e.preventDefault();
       e.stopImmediatePropagation();
+      const dir = HOLD_KEYS[key];
+      if (dir) {
+        if (e.repeat) return;                // held down: the hold counter is doing the work
+        // → presses Skip while that button is up; otherwise tap = 10s, hold = count up.
+        if (!chooserOpen() && !(dir > 0 && skipShowing()) && holdStart(dir, "key:" + key, fn)) return;
+      }
       fn();
     },
     true
   );
+
+  // ---- Hold a 10-second button (or ← / →) to build up a bigger skip --------
+  // A quick tap is the normal 10 seconds. Hold, and a pill counts up in tens,
+  // a little faster as it goes; let go and the video makes one single jump.
+  // Esc, or leaving the window, cancels it.
+  const HOLD_KEYS = { ArrowLeft: -1, j: -1, ArrowRight: 1, l: 1 };
+  const HOLD_AFTER = 320, HOLD_STEP = 10;
+  const holdDelay = (n) => Math.max(220, 520 - n * 30);   // ms until the next +10
+  let hold = null;                 // { dir, src, tap, on, n, timer }
+  let holdClickMute = 0;           // the click that follows letting go isn't a tap
+  // How far this direction can go right now, in seconds (null = no player).
+  function holdRoom(dir) {
+    const p = bmPlayer();
+    try {
+      if (p.isLive()) return Math.max(0, dir > 0 ? -p.getTimeShift() : p.getTimeShift() - p.getMaxTimeShift() - 1);
+      const d = p.getDuration(), t = p.getCurrentTime();
+      if (!(d > 0) || !isFinite(d)) return null;
+      return Math.max(0, dir > 0 ? d - 5 - t : t);
+    } catch (e) { return null; }
+  }
+  const holdAmount = (h) => Math.min(h.n * HOLD_STEP, holdRoom(h.dir) ?? 0);
+  const holdAtEdge = (h) => h.n * HOLD_STEP >= (holdRoom(h.dir) ?? 0);
+  function clockText(sec) {
+    const t = Math.max(0, Math.round(sec)), two = (x) => String(x).padStart(2, "0");
+    const hr = Math.floor(t / 3600), m = Math.floor(t / 60) % 60;
+    return hr ? hr + ":" + two(m) + ":" + two(t % 60) : m + ":" + two(t % 60);
+  }
+  function holdRender(h) {
+    let el = document.getElementById("segfix-hold");
+    if (!el || el.classList.contains("leaving")) {
+      if (el) el.remove();
+      el = document.createElement("div");
+      el.id = "segfix-hold";
+      el.className = h.dir > 0 ? "fwd" : "back";
+      const arrow = '<svg viewBox="0 0 24 24"><path d="M8 5l8 7-8 7"/></svg>';
+      el.innerHTML = '<span class="hd-arrows">' + arrow + arrow + arrow + "</span>" +
+        '<span class="hd-txt"><span class="hd-main"></span><span class="hd-sub"></span></span><i class="hd-bar"></i>';
+      keepInLayer(el);
+      void el.offsetWidth;                   // so the first show animates
+      el.classList.add("show");
+    }
+    const edge = holdAtEdge(h), secs = Math.round(holdAmount(h)), live = isLiveNow();
+    let main, sub = "";
+    if (edge) main = h.dir < 0 ? "Back to the start" : live ? "Back to live" : "To the end";
+    else {
+      const m = Math.floor(secs / 60), r = secs % 60;
+      const num = m ? m + " min" + (r ? " " + r + " sec" : "") : secs + " seconds";
+      main = (h.dir > 0 ? "Skipping " : "Going back ") + "<b>" + num + "</b>";
+    }
+    try {
+      const p = bmPlayer();
+      if (!live) sub = "to " + clockText(p.getCurrentTime() + h.dir * holdAmount(h));
+      else if (!(edge && h.dir > 0)) sub = clockText(-p.getTimeShift() - h.dir * holdAmount(h)) + " behind live";
+    } catch (e) {}
+    el.querySelector(".hd-main").innerHTML = main;
+    el.querySelector(".hd-sub").textContent = sub;
+    // The thin line along the bottom fills once per +10.
+    const old = el.querySelector(".hd-bar"), bar = old.cloneNode();
+    bar.classList.toggle("full", edge);
+    bar.style.setProperty("--hd-step", holdDelay(h.n) + "ms");
+    old.replaceWith(bar);
+    return edge;
+  }
+  function holdTick(h) {
+    if (hold !== h || !alive()) return;
+    h.on = true;
+    h.n++;
+    if (!holdRender(h)) h.timer = setTimeout(() => holdTick(h), holdDelay(h.n));
+  }
+  function holdStart(dir, src, tap) {
+    if (hold && hold.on) return true;        // already counting
+    if (hold) holdEnd(hold.src, true);       // fast alternating taps: finish the first
+    if (holdRoom(dir) == null) return false;
+    const h = hold = { dir, src, tap, on: false, n: 0, timer: 0 };
+    h.timer = setTimeout(() => holdTick(h), HOLD_AFTER);
+    return true;
+  }
+  function holdHide(cls) {
+    const el = document.getElementById("segfix-hold");
+    if (!el) return;
+    el.classList.add("leaving", cls);
+    el.classList.remove("show");
+    setTimeout(() => el.remove(), 320);
+  }
+  // Let go (go = true) or cancel.
+  function holdEnd(src, go) {
+    const h = hold;
+    if (!h || h.src !== src) return;
+    hold = null;
+    clearTimeout(h.timer);
+    if (!h.on) { if (go && h.tap) h.tap(); return; }
+    if (src === "btn") holdClickMute = Date.now() + 400;
+    if (go) {
+      const by = h.dir * holdAmount(h), p = bmPlayer();
+      try {
+        if (p.isLive()) p.timeShift(Math.min(0, p.getTimeShift() + by));
+        else p.seek(Math.max(0, p.getCurrentTime() + by));
+      } catch (e) {}
+    }
+    holdHide(go ? "go" : "cancel");
+  }
+  const holdCancel = () => { if (hold) holdEnd(hold.src, false); };
+  const holdBtn = (e) => e.target instanceof Element &&
+    e.target.closest('[aria-label="Rewind 10 Seconds"], [aria-label="Forward 10 Seconds"]');
+  onDoc("pointerdown", (e) => {
+    const b = holdBtn(e);
+    // A tap needs nothing from us: the button's own click does it.
+    if (b && e.button === 0 && !chooserOpen()) holdStart(/^Forward/.test(b.getAttribute("aria-label")) ? 1 : -1, "btn", null);
+  }, true);
+  onWin("pointerup", () => holdEnd("btn", true), true);
+  onWin("pointercancel", () => holdEnd("btn", false), true);
+  onDoc("click", (e) => {
+    if (e.isTrusted && Date.now() < holdClickMute && holdBtn(e)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (e.isTrusted) holdClickMute = 0;
+  }, true);
+  onDoc("contextmenu", (e) => { if (hold && hold.src === "btn") e.preventDefault(); }, true);
+  onDoc("dragstart", (e) => { if (hold && hold.src === "btn") e.preventDefault(); }, true);
+  onWin("keyup", (e) => holdEnd("key:" + (e.key.length === 1 ? e.key.toLowerCase() : e.key), true), true);
+  onWin("keydown", (e) => {
+    if (e.key !== "Escape" || !hold || !hold.on) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    holdCancel();
+  }, true);
+  onWin("blur", (e) => { if (e.target === window) holdCancel(); });
+  onDoc("visibilitychange", () => { if (document.hidden) holdCancel(); });
 
   // ---- Start position: From start / Live -------------------------------
   // Uses the player's own seek commands. "From start" goes to tip-off / puck

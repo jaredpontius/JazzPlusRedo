@@ -315,6 +315,80 @@ html.segfix-idle:has(:fullscreen) * {
   box-shadow: 0 0 10px #ff3b5c;
 }
 
+/* Hold-to-skip pill: counts up while a 10-second button (or ← / →) is held.
+   Animated properties are left out of the plain rules on purpose: the build
+   marks those !important, which would switch the animation off. */
+button[aria-label="Rewind 10 Seconds"],
+button[aria-label="Forward 10 Seconds"] {
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+#segfix-hold {
+  position: fixed;
+  left: 50%;
+  bottom: 138px;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  width: 288px;
+  height: 58px;
+  padding: 0 24px 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(22, 16, 38, 0.95);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+  color: #fff;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 10px) scale(0.94);
+  transition: opacity 0.2s var(--sf-ease), transform 0.3s var(--sf-ease);
+}
+#segfix-hold.fwd { flex-direction: row-reverse; padding: 0 20px 0 24px; }
+#segfix-hold.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+#segfix-hold.fwd.go { transform: translate(calc(-50% + 34px), 0) scale(1); }
+#segfix-hold.back.go { transform: translate(calc(-50% - 34px), 0) scale(1); }
+#segfix-hold .hd-arrows { flex: 0 0 auto; display: flex; }
+#segfix-hold.back .hd-arrows { transform: scaleX(-1); }
+#segfix-hold .hd-arrows svg {
+  width: 18px;
+  height: 18px;
+  margin-right: -8px;
+  fill: none;
+  stroke: #b9a2ff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  animation: segfix-hd-arrow 0.9s linear infinite;
+}
+#segfix-hold .hd-arrows svg:nth-child(2) { animation-delay: 0.15s; }
+#segfix-hold .hd-arrows svg:nth-child(3) { animation-delay: 0.3s; margin-right: 0; }
+#segfix-hold .hd-txt { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; gap: 5px; white-space: nowrap; }
+#segfix-hold .hd-main { font: 600 15px/1 system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums; }
+#segfix-hold .hd-main b { display: inline-block; font-weight: 750; animation: segfix-hd-num 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+#segfix-hold .hd-sub { font: 500 12px/1 system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: rgba(255, 255, 255, 0.6); }
+#segfix-hold .hd-sub:empty { display: none; }
+#segfix-hold .hd-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: #7c4dff;
+  transform-origin: left;
+  animation: segfix-hd-fill var(--hd-step, 400ms) linear both;
+}
+#segfix-hold.back .hd-bar { transform-origin: right; }
+#segfix-hold .hd-bar.full,
+#segfix-hold.leaving .hd-bar,
+#segfix-hold.leaving .hd-arrows svg { animation: none; }
+@keyframes segfix-hd-arrow { 0%, 70%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
+@keyframes segfix-hd-num { from { opacity: 0.65; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes segfix-hd-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
 /* --------------------------------------------------------------------------
    6. "From start" / "Live" buttons (added by the SEG+ extras bookmark)
    -------------------------------------------------------------------------- */
